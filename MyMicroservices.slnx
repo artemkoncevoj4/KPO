@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/OrdersService/">
+    <Project Path="OrdersService/OrdersService.Api/OrdersService.Api.csproj" />
+    <Project Path="OrdersService/OrdersService.Application/OrdersService.Application.csproj" />
+    <Project Path="OrdersService/OrdersService.Domain/OrdersService.Domain.csproj" />
+    <Project Path="OrdersService/OrdersService.Infrastructure/OrdersService.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/PaymentsService/">
+    <Project Path="PaymentsService/PaymentsService.Api/PaymentsService.Api.csproj" />
+    <Project Path="PaymentsService/PaymentsService.Application/PaymentsService.Application.csproj" />
+    <Project Path="PaymentsService/PaymentsService.Domain/PaymentsService.Domain.csproj" />
+    <Project Path="PaymentsService/PaymentsService.Infrastructure/PaymentsService.Infrastructure.csproj" />
+  </Folder>
+  <Project Path="ApiGateway/ApiGateway.csproj" />
+</Solution>
