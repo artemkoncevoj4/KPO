@@ -8,6 +8,7 @@
   <Folder Name="/PaymentsService/">
     <Project Path="PaymentsService/PaymentsService.Api/PaymentsService.Api.csproj" />
     <Project Path="PaymentsService/PaymentsService.Application/PaymentsService.Application.csproj" />
+    <Project Path="PaymentsService/PaymentsService.Domain.Tests/PaymentsService.Domain.Tests.csproj" />
     <Project Path="PaymentsService/PaymentsService.Domain/PaymentsService.Domain.csproj" />
     <Project Path="PaymentsService/PaymentsService.Infrastructure/PaymentsService.Infrastructure.csproj" />
   </Folder>
