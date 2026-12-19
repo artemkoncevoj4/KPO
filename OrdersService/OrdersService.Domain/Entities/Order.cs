@@ -3,6 +3,9 @@ using OrdersService.Domain.ValueObjects;
 
 namespace OrdersService.Domain.Entities;
 
+/// <summary>
+/// Заказ
+/// </summary>
 public sealed class Order
 {
     public Guid Id { get; private set; }
@@ -35,6 +38,7 @@ public sealed class Order
         UpdatedAt = createdAt;
     }
 
+    // Восстановить из бд
     public static Order Restore(
         Guid id,
         Guid userId,
