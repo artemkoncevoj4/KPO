@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: payments_db      
+      POSTGRES_DB: payments_db
     ports:
       - "5432:5432"
     volumes:
@@ -24,7 +24,7 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: orders_db         
+      POSTGRES_DB: orders_db
     ports:
       - "5433:5432"
     volumes:
@@ -50,6 +50,29 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # ── Микросервис платежей ─────────────────────────────────
+  payments-api:
+    build:
+      context: ./PaymentsService
+      dockerfile: PaymentsService.Api/Dockerfile
+    container_name: kpo-payments_api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      # Внутри compose-сети хост — имя сервиса, а не localhost
+      ConnectionStrings__PaymentsDb: "Host=postgres-payments;Port=5432;Database=payments_db;Username=postgres;Password=postgres"
+      RabbitMq__Host: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__User: "guest"
+      RabbitMq__Password: "guest"
+    ports:
+      - "5001:8080"
+    depends_on:
+      postgres-payments:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
 volumes:
   postgres_payments_data:

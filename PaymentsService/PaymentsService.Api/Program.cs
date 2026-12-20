@@ -1,10 +1,8 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PaymentsService.Api.Middleware;
 using PaymentsService.Application;
 using PaymentsService.Infrastructure;
-using PaymentsService.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -17,7 +15,7 @@ builder.Services.AddSwaggerGen(c =>
     {
         Title = "PaymentsService API",
         Version = "v1",
-        Description = "Микросервис платежей (KPO)"
+        Description = "Микросервис счетов и платежей «ВышМаркет»"
     });
 });
 
@@ -26,7 +24,6 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // ── Healthcheck ──────────────────────────────────────────
-// Вариант А: пакет AspNetCore.HealthChecks.NpgSql (если поставился)
 builder.Services.AddHealthChecks()
     .AddNpgSql(
         connectionString: builder.Configuration.GetConnectionString("PaymentsDb")!,
@@ -44,11 +41,29 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI(c =>
     {
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "PaymentsService API v1");
-        c.RoutePrefix = "swagger"; // UI доступен по /swagger
+        c.RoutePrefix = "swagger";
     });
 }
 
 app.MapControllers();
-app.MapHealthChecks("/health");
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    ResponseWriter = async (context, report) =>
+    {
+        context.Response.ContentType = "application/json";
+        var payload = new
+        {
+            status = report.Status.ToString(),
+            checks = report.Entries.Select(e => new
+            {
+                name = e.Key,
+                status = e.Value.Status.ToString(),
+                description = e.Value.Description,
+                duration = e.Value.Duration.TotalMilliseconds
+            })
+        };
+        await context.Response.WriteAsJsonAsync(payload);
+    }
+});
 
 app.Run();

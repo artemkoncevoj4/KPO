@@ -3,9 +3,9 @@ using PaymentsService.Domain.Exceptions;
 namespace PaymentsService.Api.Middleware;
 
 /// <summary>
-/// Преобразует доменные и «not found» исключения в корректные HTTP-ответы.
-/// <see cref="DomainException"/> → 400, <see cref="InvalidOperationException"/> → 404,
-/// остальные исключения → 500.
+/// Преобразует исключения в HTTP-ответы:
+/// <see cref="DomainException"/> → 409/400, <see cref="InvalidOperationException"/> → 404,
+/// остальные → 500.
 /// </summary>
 public class ExceptionHandlingMiddleware
 {
@@ -27,7 +27,11 @@ public class ExceptionHandlingMiddleware
         catch (DomainException ex)
         {
             _logger.LogWarning(ex, "Domain exception: {Message}", ex.Message);
-            await WriteErrorAsync(context, StatusCodes.Status400BadRequest, ex.Message);
+            // «Already exists» / «duplicate» → 409; остальное — 400
+            var status = ex.Message.Contains("already", StringComparison.OrdinalIgnoreCase)
+                ? StatusCodes.Status409Conflict
+                : StatusCodes.Status400BadRequest;
+            await WriteErrorAsync(context, status, ex.Message);
         }
         catch (InvalidOperationException ex)
         {

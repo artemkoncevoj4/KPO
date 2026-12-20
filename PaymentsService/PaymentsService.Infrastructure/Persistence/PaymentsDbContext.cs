@@ -1,21 +1,20 @@
+// PaymentsService.Infrastructure/Persistence/PaymentsDbContext.cs
 using Microsoft.EntityFrameworkCore;
 using PaymentsService.Domain.Entities;
 
 namespace PaymentsService.Infrastructure.Persistence;
 
-/// <summary>
-/// EF Core контекст для сервиса платежей. Содержит только DbSet и применяет
-/// конфигурации из текущей сборки.
-/// </summary>
+/// <summary>EF Core контекст для сервиса платежей. Содержит все таблицы и применяет конфигурации сборки.</summary>
 public class PaymentsDbContext : DbContext
 {
     public PaymentsDbContext(DbContextOptions<PaymentsDbContext> options) : base(options) { }
 
-    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<BalanceTransaction> BalanceTransactions => Set<BalanceTransaction>();
+    public DbSet<ProcessedPayment> ProcessedPayments => Set<ProcessedPayment>();
+    public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
-    {
-        // Находит все IEntityTypeConfiguration<T> в сборке Infrastructure
-        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentsDbContext).Assembly);
-    }
+        => modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentsDbContext).Assembly);
 }
