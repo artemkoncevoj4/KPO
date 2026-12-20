@@ -30,14 +30,14 @@ public class AccountRepository : IAccountRepository
     /// Атомарное списание (Compare-and-Swap): один SQL-апдейт с проверкой
     /// <c>balance &gt;= amount</c>. Возвращает <c>true</c>, если строка обновлена.
     /// </summary>
-    public async Task<bool> TryDebitAsync(Guid accountId, decimal amount, CancellationToken ct = default)
+   public async Task<bool> TryDebitAsync(Guid accountId, decimal amount, CancellationToken ct = default)
     {
         var affected = await _context.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE accounts
-            SET "Balance"   = "Balance" - {amount},
-                "UpdatedAt" = NOW()
-            WHERE "Id" = {accountId}
-            AND "Balance" >= {amount}
+            SET balance    = balance - {amount},
+                updated_at = NOW()
+            WHERE id = {accountId}
+            AND balance >= {amount}
             """, ct);
 
         return affected == 1;

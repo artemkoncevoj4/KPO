@@ -3,7 +3,8 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using PaymentsService.Api.Middleware;
 using PaymentsService.Application;
 using PaymentsService.Infrastructure;
-
+using PaymentsService.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // ── Транспорт ────────────────────────────────────────────
@@ -31,6 +32,13 @@ builder.Services.AddHealthChecks()
         tags: new[] { "db", "postgres" });
 
 var app = builder.Build();
+
+// --- Миграции при старте (для docker compose up) ---
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
+    await db.Database.MigrateAsync();
+}
 
 // ── Middleware ───────────────────────────────────────────
 app.UseMiddleware<ExceptionHandlingMiddleware>();

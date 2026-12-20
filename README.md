@@ -8,33 +8,29 @@
 * **PaymentsService** — счета пользователей, пополнение, просмотр баланса, асинхронное списание денег по заказу.
 * **OrdersService** — создание заказов, список заказов, статус заказа, асинхронный запуск оплаты.
 
-> ⚠️ README будет дорабатываться по мере развития проекта.
+> ⚠️ API Gateway (YARP, только routing) — в разработке.
+> До его готовности клиентские запросы идут напрямую на порты сервисов.
 
 ---
 
 ## 📋 Требования
 
-* [Docker](https://docker.com)
-* [Docker Compose](https://docker.com) (v2, команда `docker compose`)
+* [Docker](https://docker.com) + Docker Compose v2 (`docker compose`)
 * [.NET 10 SDK](https://dotnet.microsoft.com/) — для локальной разработки и миграций
 * Свободные порты на хосте:
   * `5432` — PostgreSQL для `PaymentsService`
   * `5433` — PostgreSQL для `OrdersService`
   * `5672` — RabbitMQ AMQP
   * `15672` — RabbitMQ Management UI
-  * `5001` — PaymentsService HTTP API (если запущен в Docker)
-  * `5002` — OrdersService HTTP API (если запущен в Docker)
+  * `5001` — PaymentsService HTTP API
+  * `5002` — OrdersService HTTP API
+  * `5000` — API Gateway (когда будет готов)
 
 ---
 
 ## 🎯 Постановка задачи (из ТЗ)
 
-Маркетплейс «ВышМаркет» ожидает рост трафика перед Новым годом.
-Задача — разработать два ключевых микросервиса:
-
 ### PaymentsService
-
-Пользователю доступны:
 
 1. Создание счёта.
 2. Пополнение счёта.
@@ -42,194 +38,148 @@
 
 ### OrdersService
 
-Пользователю доступны:
-
 1. Создание заказа (асинхронно запускает процесс оплаты заказа).
 2. Просмотр списка заказов.
 3. Просмотр статуса отдельного заказа.
 
-В каждом запросе приходит `user_id` пользователя — передаётся через заголовок
-`X-User-Id`.
+В каждом запросе приходит `user_id` пользователя — через заголовок `X-User-Id`.
 
 ### Требования к асинхронному взаимодействию
 
-* Создание заказа должно **асинхронно** запускать оплату через брокер сообщений.
+* Создание заказа **асинхронно** запускает оплату через брокер сообщений.
 * Брокер может доставить сообщение **дважды** — семантика **at-least-once**.
-* Деньги за заказ должны списываться **не более одного раза** — семантика
+* Деньги за заказ списываются **не более одного раза** — семантика
   **effectively exactly once**.
-* Параллельные операции по балансу не должны ломать учёт (CAS / ledger).
-* Реализация — на основе **Transactional Inbox + Outbox** и идемпотентной
-  обработки сообщений.
+* Параллельные операции по балансу не ломают учёт (CAS / ledger).
+* Реализация — **Transactional Inbox + Outbox** и идемпотентная обработка.
 
 ---
 
 ## 🏗 Архитектура
 
-### Общая схема
+### Схема
 
 ```
-┌────────────┐
-│  Клиент    │
-└─────┬──────┘
-      │
-      ▼
-┌─────────────────────────┐
-│      API Gateway        │
-│  (только routing)       │
-└─────┬──────────────┬────┘
-      │              │
-      ▼              ▼
-┌───────────┐  ┌─────────────┐
-│  Orders   │  │  Payments   │
-│  Service  │◄─┤  Service    │
-└─────┬─────┘  └──────┬──────┘
-      │               │
-      │   RabbitMQ    │
-      │  ┌─────────┐  │
-      └─►│ exchange│◄─┘
-         │payments │
-         └─────────┘
+Клиент ──► [API Gateway] ──► OrdersService ──┐
+                         └──► PaymentsService ─┤
+                                               │
+                                        [RabbitMQ]
+                                       exchange: payments (topic)
 ```
 
-### Микросервисы
+### Сервисы
 
 | Сервис | Назначение | БД | Порт |
 |---|---|---|---|
-| `PaymentsService` | Счета пользователей, баланс, списание | `payments_db` (Postgres 18) | 5001 (Docker) / 5000 (local) |
+| `PaymentsService` | Счета, баланс, списание | `payments_db` (Postgres 18) | 5001 |
 | `OrdersService` | Заказы, статусы | `orders_db` (Postgres 18) | 5002 |
-| `ApiGateway` | Routing запросов | — | 5000 |
 | `RabbitMQ` | Брокер сообщений | — | 5672 / 15672 |
+| `ApiGateway` | Routing (YARP) | — | 5000 (в разработке) |
 
 ### Clean Architecture внутри каждого сервиса
 
-Каждый микросервис разделён на 4 слоя:
-
 ```
 PaymentsService/
-├── PaymentsService.Domain/          ← бизнес-сущности и правила
-├── PaymentsService.Application/     ← сценарии использования (use cases)
-├── PaymentsService.Infrastructure/  ← EF Core, RabbitMQ, репозитории
-├── PaymentsService.Api/             ← HTTP-контроллеры, middleware, DI
-├── PaymentsService.Domain.Tests/    ← юнит-тесты домена
-└── PaymentsService.Application.Tests/ ← тесты сценариев (моки)
+├── PaymentsService.Domain/           ← бизнес-сущности и правила
+├── PaymentsService.Application/      ← сценарии (use cases)
+├── PaymentsService.Infrastructure/   ← EF Core, RabbitMQ, репозитории
+├── PaymentsService.Api/              ← HTTP-контроллеры, middleware, DI
+└── PaymentsService.Domain.Tests/     ← юнит-тесты домена
+    PaymentsService.Application.Tests/ ← тесты сценариев (NSubstitute)
 ```
+
+Аналогично устроен `OrdersService`.
 
 **Направление зависимостей:** `Api → Application → Domain`, `Api → Infrastructure → Application`.
-Domain не зависит ни от чего; Application знает только Domain и свои интерфейсы;
-Infrastructure реализует интерфейсы Application.
+Domain не зависит ни от чего.
 
-### Внутри PaymentsService
+### Структура PaymentsService
 
 ```
-PaymentsService/
-├── PaymentsService.Domain/
-│   ├── Entities/
-│   │   ├── Account.cs                 ← счёт пользователя, баланс
-│   │   ├── BalanceTransaction.cs      ← ledger (аудит движений)
-│   │   ├── ProcessedPayment.cs        ← факт оплаты заказа (unique by OrderId)
-│   │   ├── InboxMessage.cs            ← дедупликация входящих сообщений
-│   │   └── OutboxMessage.cs           ← исходящие сообщения
-│   ├── Enums/
-│   │   ├── BalanceTransactionType.cs
-│   │   └── PaymentResult.cs
-│   └── Exceptions/
-│       └── DomainException.cs
-│
-├── PaymentsService.Application/
-│   ├── Interfaces/
-│   │   ├── IAccountRepository.cs
-│   │   ├── IBalanceTransactionRepository.cs
-│   │   ├── IProcessedPaymentRepository.cs
-│   │   ├── IInboxRepository.cs
-│   │   ├── IOutboxRepository.cs
-│   │   └── IUnitOfWork.cs
-│   ├── DTOs/
-│   │   ├── CreateAccountRequest.cs
-│   │   ├── DepositRequest.cs
-│   │   ├── AccountDto.cs
-│   │   ├── BalanceDto.cs
-│   │   ├── OrderPaymentRequested.cs   ← входящее от Orders
-│   │   └── PaymentProcessed.cs        ← исходящее в Orders
-│   ├── Services/
-│   │   ├── CreateAccountService.cs
-│   │   ├── DepositService.cs
-│   │   ├── GetBalanceService.cs
-│   │   └── ProcessOrderPaymentService.cs  ← ядро асинхронной обработки
-│   └── DependencyInjection.cs
-│
-├── PaymentsService.Infrastructure/
-│   ├── Persistence/
-│   │   ├── PaymentsDbContext.cs
-│   │   ├── UnitOfWork.cs
-│   │   ├── Configurations/            ← IEntityTypeConfiguration
-│   │   ├── Repositories/              ← реализации репозиториев
-│   │   └── Migrations/                ← EF Core migrations
-│   ├── Messaging/
-│   │   ├── RabbitMqOptions.cs
-│   │   ├── RabbitMqPublisher.cs       ← публикация в exchange
-│   │   ├── OutboxPublisher.cs         ← фоновый процесс публикации
-│   │   └── OrderPaymentConsumer.cs    ← фоновый consumer входящих
-│   └── DependencyInjection.cs
-│
-└── PaymentsService.Api/
-    ├── Controllers/AccountsController.cs
-    ├── Middleware/ExceptionHandlingMiddleware.cs
-    ├── Program.cs
-    ├── appsettings.json
-    └── Dockerfile
+PaymentsService.Domain/Entities/
+├── Account.cs                 ← счёт пользователя, баланс
+├── BalanceTransaction.cs      ← ledger (аудит движений)
+├── ProcessedPayment.cs        ← факт оплаты заказа (unique by OrderId)
+├── InboxMessage.cs            ← дедупликация входящих сообщений
+└── OutboxMessage.cs           ← исходящие сообщения
+
+PaymentsService.Application/
+├── Interfaces/                ← IAccountRepository, IProcessedPaymentRepository, IInboxRepository, IOutboxRepository, IUnitOfWork, ...
+├── DTOs/                      ← CreateAccountRequest, DepositRequest, AccountDto, BalanceDto, OrderPaymentRequested, PaymentProcessed
+└── Services/                  ← CreateAccountService, DepositService, GetBalanceService, ProcessOrderPaymentService
+
+PaymentsService.Infrastructure/
+├── Persistence/               ← PaymentsDbContext, UnitOfWork, Configurations, Repositories, Migrations
+└── Messaging/                 ← RabbitMqOptions, RabbitMqPublisher, OutboxPublisher, OrderPaymentConsumer
+```
+
+### Структура OrdersService
+
+```
+OrdersService.Domain/Entities/Order.cs          ← заказ
+OrdersService.Domain/ValueObjects/OrderStatus.cs ← NEW / FINISHED / CANCELLED
+
+OrdersService.Application/UseCases/
+├── CreateOrderUseCase.cs             ← создать заказ + outbox(PaymentRequest)
+├── GetOrderUseCase.cs                ← получить заказ
+├── GetListOrdersUseCase.cs           ← список заказов
+└── ProcessPaymentResultUseCase.cs    ← применить результат оплаты
+
+OrdersService.Infrastructure/
+├── Persistence/                      ← OrdersDbContext, OrderRepository, OutboxRepository, OutboxMessageEntity
+└── MessageBroker/                    ← RabbitMqOptions, RabbitMqPublisher, OutboxPublisher, PaymentResultConsumer
 ```
 
 ---
 
 ## 🔄 Сценарий взаимодействия
 
-### Создание заказа и оплата
-
 ```
-Пользователь → API Gateway → OrdersService: POST /api/orders
-                                           │
-                              ┌────────────┴─────────────┐
-                              │ ОДНА ТРАНЗАКЦИЯ (Orders) │
-                              │ • INSERT orders (NEW)    │
-                              │ • INSERT outbox          │
-                              │   (OrderPaymentRequested)│
-                              └────────────┬─────────────┘
-                                           │
-                            OutboxPublisher (фон, Orders)
-                                           │
-                                           ▼
-                              RabbitMQ: orders.payment.requested
-                                           │
-                                           ▼
-                            OrderPaymentConsumer (фон, Payments)
-                                           │
-                              ┌────────────┴─────────────┐
-                              │ ОДНА ТРАНЗАКЦИЯ (Payments)│
-                              │ 1. inbox.Exists? → skip  │
-                              │ 2. processed.Exists? → skip│
-                              │ 3. CAS: UPDATE accounts  │
-                              │    WHERE balance >= amount│
-                              │ 4. INSERT processed      │
-                              │ 5. INSERT balance_tx     │
-                              │ 6. INSERT outbox         │
-                              │    (PaymentProcessed)    │
-                              │ 7. INSERT inbox          │
-                              └────────────┬─────────────┘
-                                           │
-                            OutboxPublisher (фон, Payments)
-                                           │
-                                           ▼
-                              RabbitMQ: payments.payment.processed
-                                           │
-                                           ▼
-                            PaymentProcessedConsumer (фон, Orders)
-                                           │
-                              ┌────────────┴─────────────┐
-                              │ ОДНА ТРАНЗАКЦИЯ (Orders) │
-                              │ • INSERT inbox           │
-                              │ • UPDATE orders.status   │
-                              │   → FINISHED / CANCELLED │
-                              └──────────────────────────┘
+Пользователь ─► API Gateway ─► OrdersService: POST /orders
+                                     │
+                        ┌────────────┴──────────────┐
+                        │ ОДНА ТРАНЗАКЦИЯ (Orders)  │
+                        │ • INSERT orders (NEW)     │
+                        │ • INSERT outbox           │
+                        │   (orders.payment.requested)
+                        └────────────┬──────────────┘
+                                     │
+                       OutboxPublisher (фон, Orders)
+                                     │
+                                     ▼
+                      RabbitMQ: orders.payment.requested
+                                     │
+                                     ▼
+                    OrderPaymentConsumer (фон, Payments)
+                                     │
+                        ┌────────────┴──────────────┐
+                        │ ОДНА ТРАНЗАКЦИЯ (Payments)│
+                        │ 1. inbox.Exists(messageId)│
+                        │    → skip (дубликат дост.)│
+                        │ 2. processed.Exists(orderId)
+                        │    → skip (повторный заказ)
+                        │ 3. CAS: UPDATE accounts   │
+                        │    WHERE balance >= amount│
+                        │ 4. INSERT processed_payments
+                        │ 5. INSERT balance_transactions
+                        │ 6. INSERT outbox          │
+                        │    (payments.payment.processed)
+                        │ 7. INSERT inbox           │
+                        └────────────┬──────────────┘
+                                     │
+                       OutboxPublisher (фон, Payments)
+                                     │
+                                     ▼
+                      RabbitMQ: payments.payment.processed
+                                     │
+                                     ▼
+                    PaymentResultConsumer (фон, Orders)
+                                     │
+                        ┌────────────┴──────────────┐
+                        │ ОДНА ТРАНЗАКЦИЯ (Orders)  │
+                        │ • UPDATE orders.status    │
+                        │   → FINISHED / CANCELLED  │
+                        └──────────────────────────┘
 ```
 
 ### Статусы заказа
@@ -238,48 +188,48 @@ PaymentsService/
 * `FINISHED` — оплата прошла успешно.
 * `CANCELLED` — оплата не прошла (недостаточно средств, счёт не найден).
 
+### Результаты оплаты
+
+* `Success` — деньги списаны, баланс уменьшился.
+* `Failed` — `Insufficient funds` или `Account not found`, баланс не изменился.
+
 ---
 
 ## 🛡️ Паттерны отказоустойчивости
 
-### 1. Transactional Outbox
+### 1. Transactional Outbox (Orders + Payments)
 
-**Проблема:** если писать в БД и публиковать в RabbitMQ отдельно, при падении
-между ними событие теряется.
+**Проблема:** при падении между записью в БД и публикацией в RabbitMQ
+событие теряется.
 
-**Решение:** в одной транзакции БД пишем и бизнес-изменение, и исходящее
-сообщение в таблицу `outbox_messages`. Отдельный фоновый процесс
-(`OutboxPublisher`) читает неопубликованные сообщения и шлёт в RabbitMQ.
-После успешной публикации помечает `ProcessedAt`.
+**Решение:** в одной транзакции с бизнес-изменением пишем в `outbox`.
+Отдельный `OutboxPublisher` (BackgroundService, раз в 2 сек) читает
+неопубликованные сообщения и шлёт в RabbitMQ. После успешной публикации
+помечает `PublishedAt` / `ProcessedAt`.
 
-**Где реализовано:**
-* OrdersService: `outbox_messages` + `OutboxPublisher`.
-* PaymentsService: `outbox_messages` + `OutboxPublisher`.
+### 2. Transactional Inbox (Payments)
 
-### 2. Transactional Inbox
+**Проблема:** брокер гарантирует at-least-once — сообщение может прийти
+дважды.
 
-**Проблема:** брокер гарантирует at-least-once — одно сообщение может прийти
-дважды. Обработка должна быть идемпотентной.
+**Решение:** `inbox_messages` с PK по `MessageId`. Перед обработкой —
+проверка, есть ли запись. Вставка идёт **в одной транзакции** с бизнес-изменением.
 
-**Решение:** перед обработкой проверяем `inbox_messages` по `MessageId`.
-Если уже есть — пропускаем. Вставка в `inbox_messages` идёт **в одной
-транзакции** с бизнес-изменением.
+> 💡 По схеме из ТЗ в **OrdersService** Transactional Inbox **не обязателен**:
+> обновление статуса заказа идемпотентно (`Order.Transition` при повторном
+> событии с тем же финальным статусом просто выходит). В
+> `OrdersService.Infrastructure` Inbox не реализован — это осознанное решение
+> по ТЗ.
 
-**Где реализовано:**
-* PaymentsService: `inbox_messages` + `OrderPaymentConsumer`.
-* OrdersService: `inbox_messages` + `PaymentProcessedConsumer`.
+### 3. Exactly-once по `OrderId` (Payments)
 
-### 3. Exactly-once списание (idempotency by OrderId)
-
-**Проблема:** даже при дедупликации по `MessageId` может прийти два *разных*
-сообщения с одним `OrderId` (например, заказ пересоздан).
+**Проблема:** даже с дедупликацией по `MessageId` может прийти два
+*разных* сообщения с одним `OrderId`.
 
 **Решение:** таблица `processed_payments` с **UNIQUE индексом по `OrderId`**.
-Вставка дубликата падает на constraint → деньги не списываются повторно.
+Повторная вставка падает на constraint → деньги не списываются повторно.
 
-**Где реализовано:** PaymentsService, `ProcessOrderPaymentService`.
-
-### 4. CAS для баланса (Compare-and-Swap)
+### 4. CAS для баланса (Payments)
 
 **Проблема:** параллельные списания могут «сломать» баланс (lost update).
 
@@ -293,35 +243,26 @@ UPDATE accounts
    AND "Balance" >= @amount
 ```
 
-Одна операция в БД: либо списывает и возвращает 1 строку, либо не списывает
-и возвращает 0. Параллельные запросы не могут списать больше, чем есть.
+Одна операция в БД: либо списывает (1 строка), либо нет (0 строк).
+Параллельные запросы не могут списать больше, чем есть.
 
-**Где реализовано:** PaymentsService, `AccountRepository.TryDebitAsync`.
-
-### 5. Ledger (аудит движений)
+### 5. Ledger (Payments)
 
 Каждое пополнение и списание оставляет запись в `balance_transactions`
-с суммой и знаком. Это:
-* аудит (видно, откуда взялся баланс);
-* альтернатива хранению баланса «в лоб»: `SUM(amount)` по ledger равен балансу;
-* инструмент для сверки (периодически сравнивать `accounts.balance` и
-  `SUM(balance_transactions.amount)`).
+с суммой и знаком. Аудит + альтернатива хранению баланса «в лоб».
 
-**Где реализовано:** PaymentsService, `BalanceTransaction`.
+### 6. Manual Ack (оба consumer'а)
 
-### 6. Ручной ack (manual ack)
-
-Consumer в PaymentsService использует `autoAck: false` — сообщение удаляется
-из очереди только после успешной обработки. Если consumer упадёт, RabbitMQ
-доставит сообщение снова (at-least-once). Постоянные ошибки (например,
-`DomainException`, schema error) не requeue'ятся бесконечно — сообщение
-ack'ается и логируется, чтобы не зацикливаться.
+Consumer'ы используют `autoAck: false`. Сообщение удаляется из очереди
+только после успешной обработки. Постоянные ошибки (`DomainException`,
+schema error) не requeue'ятся бесконечно — сообщение ack'ается и
+логируется.
 
 ---
 
 ## 📡 API PaymentsService
 
-Базовый URL: `http://localhost:5001` (Docker) или `http://localhost:5000` (локально).
+Базовый URL: `http://localhost:5001`.
 
 ### Создать счёт
 
@@ -330,7 +271,7 @@ POST /api/accounts
 X-User-Id: <uuid пользователя>
 ```
 
-**Ответ 201:**
+**201 Created:**
 ```json
 {
   "id": "…",
@@ -352,13 +293,13 @@ Content-Type: application/json
 { "amount": 100.50 }
 ```
 
-**Ответ 200:**
+**200 OK:**
 ```json
 { "accountId": "…", "balance": 100.50 }
 ```
 
-**400 Bad Request** — сумма не положительна.
-**404 Not Found** — счёт не найден.
+**400** — сумма не положительна.
+**404** — счёт не найден.
 
 ### Посмотреть баланс
 
@@ -367,24 +308,72 @@ GET /api/accounts/balance
 X-User-Id: <uuid пользователя>
 ```
 
-**Ответ 200:**
-```json
-{ "accountId": "…", "balance": 100.50 }
-```
-
-**404 Not Found** — счёт не найден.
+**200 OK:** `{ "accountId": "…", "balance": 100.50 }`
+**404** — счёт не найден.
 
 ### Healthcheck
 
+`GET /health` → `200` с JSON проверки Postgres.
+
+### Swagger
+
+`http://localhost:5001/swagger`
+
+---
+
+## 📡 API OrdersService
+
+Базовый URL: `http://localhost:5002`.
+
+### Создать заказ
+
 ```http
-GET /health
+POST /orders
+X-User-Id: <uuid пользователя>
+Content-Type: application/json
+
+{ "amount": 30, "description": "Новогодний подарок" }
 ```
 
-Возвращает `Healthy`, если Postgres доступен.
+**201 Created:**
+```json
+{
+  "id": "…",
+  "userId": "…",
+  "amount": 30,
+  "description": "Новогодний подарок",
+  "status": "NEW",
+  "createdAt": "2026-12-20T…",
+  "updatedAt": "2026-12-20T…"
+}
+```
 
-### Swagger UI
+### Список заказов
 
-`http://localhost:5001/swagger` (Docker) или `http://localhost:5000/swagger` (локально).
+```http
+GET /orders?limit=20&offset=0
+X-User-Id: <uuid пользователя>
+```
+
+**200 OK** — массив `OrderResponse`. Фильтр по пользователю (из `X-User-Id`).
+
+### Статус заказа
+
+```http
+GET /orders/{id}
+X-User-Id: <uuid пользователя>
+```
+
+**200 OK** — `OrderResponse` с актуальным `status`.
+**404** — заказ не найден.
+
+### Healthcheck
+
+`GET /health` → `{"status":"ok"}`.
+
+### Swagger
+
+`http://localhost:5002/swagger`
 
 ---
 
@@ -392,8 +381,9 @@ GET /health
 
 ### `orders.payment.requested` (Orders → Payments)
 
-Routing key: `orders.payment.requested`
-Exchange: `payments` (topic, durable)
+* Exchange: `payments` (topic, durable)
+* Routing key: `orders.payment.requested`
+* Queue: `orders.payment.requested` (durable)
 
 ```json
 {
@@ -407,8 +397,9 @@ Exchange: `payments` (topic, durable)
 
 ### `payments.payment.processed` (Payments → Orders)
 
-Routing key: `payments.payment.processed`
-Exchange: `payments` (topic, durable)
+* Exchange: `payments` (topic, durable)
+* Routing key: `payments.payment.processed`
+* Queue: `payments.payment.processed` (durable)
 
 ```json
 {
@@ -420,229 +411,196 @@ Exchange: `payments` (topic, durable)
 }
 ```
 
-`messageId` генерирует отправитель. Получатель сохраняет его в свой
-`inbox_messages` в той же транзакции, что и бизнес-изменение.
+Поля — **camelCase** (JsonNamingPolicy.CamelCase в обоих сервисах).
+`messageId` генерирует отправитель.
 
 ---
 
 ## 🚀 Запуск
 
-### Инфраструктура (Postgres + RabbitMQ)
-
-```bash
-docker compose up -d postgres-payments postgres-orders rabbitmq
-docker compose ps
-```
-
-Все три контейнера должны быть в статусе `healthy`.
-
-### Полный стек (включая PaymentsService в Docker)
+### Инфраструктура + оба API в Docker
 
 ```bash
 docker compose up -d --build
+docker compose ps
 ```
 
-API PaymentsService будет доступен на `http://localhost:5001/swagger`.
+Ожидаем 5 контейнеров в статусе `healthy`/`running`:
+`kpo-payments_db`, `kpo-orders_db`, `kpo-rabbitmq`, `kpo-payments_api`, `kpo-orders_api`.
 
-### Только PaymentsService локально (для отладки)
+Миграции применяются автоматически при старте API
+(`db.Database.MigrateAsync()` в `Program.cs`).
+
+### Локальный запуск API (для отладки)
 
 ```bash
-# Инфраструктура в Docker
-docker compose up -d postgres-payments rabbitmq
+# Инфраструктура
+docker compose up -d postgres-payments postgres-orders rabbitmq
 
-# Миграция
+# Payments
 cd PaymentsService
-dotnet ef database update \
-  --project PaymentsService.Infrastructure \
-  --startup-project PaymentsService.Api
-
-# Запуск API
 dotnet run --project PaymentsService.Api
+
+# Orders
+cd OrdersService
+dotnet run --project OrdersService.Api
 ```
 
-API на `http://localhost:5000`, Swagger — `/swagger`.
+### Полный сброс БД
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+> ⚠️ `-v` удаляет тома обоих Postgres — все данные пропадут.
 
 ---
 
 ## 🗄️ Базы данных
 
-Два изолированных инстанса PostgreSQL 18 — по одному на микросервис
-(принцип database-per-service). Каждый сервис ходит только в свою базу
-и не знает о базе соседа.
+Два изолированных инстанса PostgreSQL 18 (database-per-service).
 
-### PostgreSQL для PaymentsService (`kpo-payments_db`)
+### `payments_db` — порт 5432
 
-* **Host:** `localhost`
-* **Port:** `5432`
-* **User:** `postgres`
-* **Password:** `postgres`
-* **Database:** `payments_db`
+⚠️ **PascalCase в кавычках** — EF создал колонки без naming convention:
 
-Строка подключения:
+```bash
+docker exec -it kpo-payments_db psql -U postgres -d payments_db -c "
+SELECT \"UserId\", \"Balance\" FROM accounts;
+SELECT \"OrderId\", \"Result\", \"FailureReason\" FROM processed_payments;
+SELECT \"MessageId\", \"Type\" FROM inbox_messages;
+SELECT \"Type\", \"ProcessedAt\" FROM outbox_messages;
+"
 ```
-Host=localhost;Port=5432;Database=payments_db;Username=postgres;Password=postgres
-```
-
-**Таблицы:**
 
 | Таблица | Назначение |
 |---|---|
 | `accounts` | Счета пользователей (unique `UserId`, `Balance`) |
 | `balance_transactions` | Ledger — все движения средств |
 | `processed_payments` | Факт обработки оплаты (unique `OrderId`) |
-| `inbox_messages` | Дедупликация входящих сообщений (PK `MessageId`) |
+| `inbox_messages` | Дедупликация входящих (PK `MessageId`) |
 | `outbox_messages` | Исходящие сообщения для публикации |
 
-### PostgreSQL для OrdersService (`kpo-orders_db`)
+Строка подключения:
+`Host=localhost;Port=5432;Database=payments_db;Username=postgres;Password=postgres`
 
-* **Host:** `localhost`
-* **Port:** `5433`
-* **User:** `postgres`
-* **Password:** `postgres`
-* **Database:** `orders_db`
+### `orders_db` — порт 5433
+
+⚠️ **snake_case** — используется `EFCore.NamingConventions`:
+
+```bash
+docker exec -it kpo-orders_db psql -U postgres -d orders_db -c "
+SELECT id, status, amount FROM orders;
+SELECT message_id, type, published_at FROM outbox;
+"
+```
+
+| Таблица | Назначение |
+|---|---|
+| `orders` | Заказы (`id`, `user_id`, `amount`, `description`, `status`, `created_at`, `updated_at`) |
+| `outbox` | Исходящие сообщения для публикации |
 
 Строка подключения:
-```
-Host=localhost;Port=5433;Database=orders_db;Username=postgres;Password=postgres
-```
+`Host=localhost;Port=5433;Database=orders_db;Username=postgres;Password=postgres`
 
 ---
 
 ## 🐰 RabbitMQ
 
 * **AMQP Host:** `localhost:5672`
-* **Management UI:** [http://localhost:15672](http://localhost:15672)
-* **User:** `guest`
-* **Password:** `guest`
+* **Management UI:** [http://localhost:15672](http://localhost:15672) (`guest` / `guest`)
+* **Exchange:** `payments` (topic, durable)
+* **Очереди:** `orders.payment.requested`, `payments.payment.processed` (обе durable)
 
-**Топология:**
+Проверить состояние очередей:
 
-* Exchange: `payments` (topic, durable)
-* Queue: `orders.payment.requested` (durable, routing key `orders.payment.requested`)
-* Queue: `payments.payment.processed` (durable, routing key `payments.payment.processed`)
+```bash
+curl -s -u guest:guest http://localhost:15672/api/queues/%2F | python3 -c "
+import sys, json
+for q in json.load(sys.stdin):
+    print(f\"{q['name']:35} ready={q['messages_ready']:3} unack={q['messages_unacknowledged']:3} consumers={q['consumers']}\")
+"
+```
+
+Ожидаем `consumers=1` на обеих очередях, `ready=0` в норме.
 
 ---
 
 ## 🧪 Тестирование
 
+### E2E-скрипт
+
+```bash
+chmod +x test-e2e.sh
+./test-e2e.sh
+```
+
+Скрипт проверяет:
+1. Health обоих сервисов.
+2. Consumer'ы подключены к RabbitMQ.
+3. Create/Deposit/Balance Payments (включая 409, 400, 404).
+4. E2E успех: заказ на 30 → `FINISHED`, баланс −30.
+5. E2E недостаточно средств: заказ на 100000 → `CANCELLED`, баланс не изменился.
+6. E2E нет счёта: заказ → `CANCELLED`.
+7. Идемпотентность: дубликат сообщения с тем же `orderId` (новый `messageId`) → баланс не меняется.
+8. CAS: два параллельных заказа по 100 при балансе 100 → баланс 0, один `Success` и один `Failed`.
+
+Ожидаемый вывод: `=== RESULT: PASS=15 FAIL=0 ===`.
+
 ### Юнит-тесты
 
 ```bash
-# Domain
 dotnet test PaymentsService/PaymentsService.Domain.Tests
-
-# Application (с моками NSubstitute)
 dotnet test PaymentsService/PaymentsService.Application.Tests
 ```
 
-### Синхронный API — curl
+### Ручной сценарий через curl
 
 ```bash
-# Healthcheck
-curl -i http://localhost:5001/health
+USER_ID=$(uuidgen)
 
-# Создать счёт
-curl -i -X POST http://localhost:5001/api/accounts \
-  -H "X-User-Id: 11111111-1111-1111-1111-111111111111"
+# Payments
+curl -s -X POST http://localhost:5001/api/accounts -H "X-User-Id: $USER_ID"
+curl -s -X POST http://localhost:5001/api/accounts/deposit \
+  -H "X-User-Id: $USER_ID" -H "Content-Type: application/json" -d '{ "amount": 100 }'
 
-# Пополнить на 100.50
-curl -i -X POST http://localhost:5001/api/accounts/deposit \
-  -H "X-User-Id: 11111111-1111-1111-1111-111111111111" \
-  -H "Content-Type: application/json" \
-  -d '{ "amount": 100.50 }'
+# Orders
+ORDER=$(curl -s -X POST http://localhost:5002/orders \
+  -H "X-User-Id: $USER_ID" -H "Content-Type: application/json" \
+  -d '{ "amount": 30, "description": "test" }')
+ORDER_ID=$(echo "$ORDER" | python3 -c "import sys,json; print(json.load(sys.stdin)['id'])")
 
-# Посмотреть баланс
-curl -i http://localhost:5001/api/accounts/balance \
-  -H "X-User-Id: 11111111-1111-1111-1111-111111111111"
+sleep 5
+curl -s http://localhost:5002/orders/$ORDER_ID -H "X-User-Id: $USER_ID"
+# status: FINISHED
 ```
-
-### Асинхронный сценарий — симуляция сообщения от Orders
-
-Пока `OrdersService` не готов, входящее сообщение можно опубликовать вручную:
-
-```bash
-curl -u guest:guest -X POST http://localhost:15672/api/exchanges/%2F/payments/publish \
-  -H "Content-Type: application/json" \
-  -d '{
-    "properties": { "content_type": "application/json", "delivery_mode": 2 },
-    "routing_key": "orders.payment.requested",
-    "payload": "{\"messageId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"orderId\":\"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb\",\"userId\":\"11111111-1111-1111-1111-111111111111\",\"amount\":30.00,\"occurredAt\":\"2026-12-20T12:00:00Z\"}",
-    "payload_encoding": "string"
-  }'
-```
-
-**Ожидаемое поведение:**
-
-1. `OrderPaymentConsumer` получит сообщение.
-2. В одной транзакции: Inbox → дедупликация → CAS-списание → ProcessedPayment → Outbox → Inbox.
-3. Баланс уменьшится на 30.
-4. Через ~2 сек `OutboxPublisher` опубликует `PaymentProcessed` в `payments.payment.processed`.
-5. В `payments.payment.processed` появится сообщение с `result: "Success"`.
-
-**Проверка в БД:**
-
-```bash
-docker exec -it kpo-payments_db psql -U postgres -d payments_db -c "
-SELECT \"UserId\", \"Balance\" FROM accounts;
-SELECT \"OrderId\", \"Result\" FROM processed_payments;
-SELECT \"MessageId\" FROM inbox_messages;
-SELECT \"Type\", \"ProcessedAt\" FROM outbox_messages;
-"
-```
-
-### Сценарии для проверки идемпотентности
-
-| Сценарий | Что отправить | Ожидаемое поведение |
-|---|---|---|
-| Дубликат доставки | то же `messageId` | пропуск, баланс не меняется, лог `Duplicate message … skipping` |
-| Повторный заказ | новый `messageId`, тот же `orderId` | пропуск списания, лог `Order … already processed` |
-| Недостаточно средств | `amount > balance` | `processed_payments.Result = Failed`, `FailureReason = Insufficient funds`, баланс не меняется |
-| Нет счёта | `userId` без счёта | `Result = Failed`, `FailureReason = Account not found` |
-| CAS | два сообщения с `amount = balance` | одно `Success`, одно `Failed`, баланс не уходит в минус |
 
 ---
 
-## 🛑 Управление и очистка
+## 🛑 Управление
 
-* **Остановить сервисы** (данные БД сохранятся):
-  ```bash
-  docker compose down
-  ```
+```bash
+docker compose down          # остановить (данные сохранятся)
+docker compose down -v       # остановить и удалить тома (полный сброс)
+docker compose logs -f       # все логи
+docker compose logs -f payments-api
+docker compose logs -f orders-api
+```
 
-* **Остановить сервисы и удалить все данные БД** (полный сброс):
-  ```bash
-  docker compose down -v
-  ```
+Очистить очереди RabbitMQ:
 
-* **Просмотр логов:**
-  ```bash
-  docker compose logs -f
-  ```
-
-* **Логи конкретного сервиса:**
-  ```bash
-  docker compose logs -f payments-api
-  ```
-
-* **Очистить очередь RabbitMQ:**
-  ```bash
-  curl -u guest:guest -X DELETE http://localhost:15672/api/queues/%2F/orders.payment.requested/contents
-  ```
+```bash
+curl -u guest:guest -X DELETE http://localhost:15672/api/queues/%2F/orders.payment.requested/contents
+curl -u guest:guest -X DELETE http://localhost:15672/api/queues/%2F/payments.payment.processed/contents
+```
 
 ---
 
 ## 💡 Замечания
 
-* При первом старте базы `payments_db` и `orders_db` создаются автоматически
-  через переменную `POSTGRES_DB` образа `postgres:18`.
-* Для `postgres:18` том монтируется в `/var/lib/postgresql` (а не
-  `/var/lib/postgresql/data`, как в 17.x) — это изменение layout образа.
-* В Docker-режиме строка подключения и хост RabbitMQ переопределяются через
-  переменные окружения (`ConnectionStrings__PaymentsDb`,
-  `RabbitMq__Host`). В локальном режиме используются значения из
-  `appsettings.json`.
-* Raw SQL в `AccountRepository.TryDebitAsync` использует **PascalCase**
-  идентификаторы в кавычках (`"Id"`, `"Balance"`, `"UpdatedAt"`) —
-  потому что EF Core создал колонки именно так. Если позже перейдёте на
-  snake_case через `EFCore.NamingConventions` — не забудьте убрать кавычки
-  в SQL и пересоздать миграцию.
+* При первом старте базы создаются через `POSTGRES_DB` образа `postgres:18`.
+* Для `postgres:18` том монтируется в `/var/lib/postgresql` (не `/data`, как в 17.x).
+* В Docker `ConnectionStrings__PaymentsDb` / `ConnectionStrings__Orders` и `RabbitMq__Host=rabbitmq` переопределяются через env.
+* `payments_db` использует PascalCase-колонки (в кавычках), `orders_db` — snake_case. Это не ошибка: базы независимы, EF настроен по-разному в каждом сервисе. В `psql`-командах для `payments_db` — кавычки, для `orders_db` — без.
+* `ApiGateway` (YARP) — в разработке. Клиентские запросы пока идут напрямую на `5001`/`5002`.
