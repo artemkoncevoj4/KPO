@@ -10,7 +10,7 @@ public sealed class Order
 {
     public Guid Id { get; private set; }
     public Guid UserId { get; private set; }
-    public double Amount { get; private set; }
+    public decimal Amount { get; private set; }
     public string? Description { get; private set; }
     public OrderStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -21,9 +21,8 @@ public sealed class Order
     public Order(
         Guid id,
         Guid userId,
-        double amount,
+        decimal amount,
         string? description,
-        OrderStatus status,
         DateTime createdAt) 
     {
         if (amount <= 0) {
@@ -33,7 +32,7 @@ public sealed class Order
         UserId = userId;
         Amount = amount;
         Description = description;
-        Status = status;
+        Status = OrderStatus.NEW;
         CreatedAt = createdAt;
         UpdatedAt = createdAt;
     }
@@ -42,7 +41,7 @@ public sealed class Order
     public static Order Restore(
         Guid id,
         Guid userId,
-        double amount,
+        decimal amount,
         string? description,
         OrderStatus status,
         DateTime createdAt,

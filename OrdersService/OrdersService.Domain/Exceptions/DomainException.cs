@@ -29,3 +29,9 @@ public sealed class StatusConflictException : DomainException
     public StatusConflictException(OrderStatus current, OrderStatus target)
         : base($"conflicting update: order is already {current}, cannot become {target}") { }
 }
+
+public sealed class OrderNotFoundException : DomainException
+{
+    public OrderNotFoundException(Guid id)
+        : base($"no such order: {id}") { }
+}
