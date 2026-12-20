@@ -8,7 +8,7 @@ using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using PaymentsService.Application.DTOs;
 using PaymentsService.Application.Services;
-
+using PaymentsService.Domain.Exceptions;
 namespace PaymentsService.Infrastructure.Messaging;
 
 /// <summary>
@@ -114,10 +114,18 @@ public class OrderPaymentConsumer : BackgroundService
         }
         catch (Exception ex) when (IsUniqueViolation(ex))
         {
-            // Гонка: другой consumer уже обработал этот OrderId. Ack'аем — работа сделана.
             _logger.LogWarning(ex,
                 "Order {OrderId} already processed by another consumer. Acking.",
                 message.OrderId);
+            await _channel!.BasicAckAsync(ea.DeliveryTag, multiple: false, ct);
+        }
+        catch (DomainException ex)
+        {
+            // Постоянная ошибка: сообщение валидное как JSON, но нарушает доменные правила
+            // (например, amount <= 0). Requeue не поможет — ack'аем, чтобы не зацикливаться.
+            _logger.LogError(ex,
+                "Domain error while processing message {MessageId}, order {OrderId}. Acking (no requeue).",
+                message.MessageId, message.OrderId);
             await _channel!.BasicAckAsync(ea.DeliveryTag, multiple: false, ct);
         }
         catch (Exception ex)
@@ -125,8 +133,6 @@ public class OrderPaymentConsumer : BackgroundService
             _logger.LogError(ex,
                 "Failed to process message {MessageId}, order {OrderId}. Nack (requeue).",
                 message.MessageId, message.OrderId);
-            // Nack без requeue → сообщение в DLQ (если настроена) или теряется.
-            // В учебном проекте — requeue: true, чтобы попробовать позже.
             await _channel!.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, ct);
         }
     }

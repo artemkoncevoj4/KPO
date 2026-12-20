@@ -1,23 +1,24 @@
+using System.Text.Json.Serialization;
+
 namespace PaymentsService.Application.DTOs;
 
 /// <summary>
-/// Входящее сообщение от <c>OrdersService</c> с запросом на оплату заказа.
-/// Публикуется в очередь <c>orders.payment.requested</c>.
+/// Входящее сообщение от OrdersService с запросом на оплату заказа.
 /// </summary>
 public record OrderPaymentRequested
 {
-    /// <summary>Идентификатор сообщения; используется для дедупликации в Inbox.</summary>
+    [JsonPropertyName("messageId")]
     public Guid MessageId { get; init; }
 
-    /// <summary>Идентификатор заказа.</summary>
+    [JsonPropertyName("orderId")]
     public Guid OrderId { get; init; }
 
-    /// <summary>Идентификатор пользователя — владельца заказа и счёта.</summary>
+    [JsonPropertyName("userId")]
     public Guid UserId { get; init; }
 
-    /// <summary>Сумма к списанию.</summary>
+    [JsonPropertyName("amount")]
     public decimal Amount { get; init; }
 
-    /// <summary>Момент возникновения события (UTC).</summary>
+    [JsonPropertyName("occurredAt")]
     public DateTime OccurredAt { get; init; }
 }

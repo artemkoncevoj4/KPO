@@ -1,23 +1,24 @@
+using System.Text.Json.Serialization;
+
 namespace PaymentsService.Application.DTOs;
 
 /// <summary>
-/// Исходящее сообщение в <c>OrdersService</c> с результатом оплаты.
-/// Публикуется в очередь <c>payments.payment.processed</c>.
+/// Исходящее сообщение в OrdersService с результатом оплаты.
 /// </summary>
 public record PaymentProcessed
 {
-    /// <summary>Идентификатор сообщения; используется Orders для дедупликации в Inbox.</summary>
+    [JsonPropertyName("messageId")]
     public Guid MessageId { get; init; }
 
-    /// <summary>Идентификатор заказа.</summary>
+    [JsonPropertyName("orderId")]
     public Guid OrderId { get; init; }
 
-    /// <summary>Результат: <c>Success</c> или <c>Failed</c>.</summary>
+    [JsonPropertyName("result")]
     public string Result { get; init; } = null!;
 
-    /// <summary>Причина неудачи (если <c>Failed</c>).</summary>
+    [JsonPropertyName("reason")]
     public string? Reason { get; init; }
 
-    /// <summary>Момент события (UTC).</summary>
+    [JsonPropertyName("occurredAt")]
     public DateTime OccurredAt { get; init; }
 }

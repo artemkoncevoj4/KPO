@@ -32,14 +32,12 @@ public class AccountRepository : IAccountRepository
     /// </summary>
     public async Task<bool> TryDebitAsync(Guid accountId, decimal amount, CancellationToken ct = default)
     {
-        // EF Core 8+ умеет выполнять raw SQL через ExecuteSqlInterpolatedAsync,
-        // возвращая количество затронутых строк.
         var affected = await _context.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE accounts
-               SET balance    = balance - {amount},
-                   updated_at = NOW()
-             WHERE id = {accountId}
-               AND balance >= {amount}
+            SET "Balance"   = "Balance" - {amount},
+                "UpdatedAt" = NOW()
+            WHERE "Id" = {accountId}
+            AND "Balance" >= {amount}
             """, ct);
 
         return affected == 1;
