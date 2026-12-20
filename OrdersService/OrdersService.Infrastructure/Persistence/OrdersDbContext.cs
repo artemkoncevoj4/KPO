@@ -8,7 +8,7 @@ namespace OrdersService.Infrastructure.Persistence;
 public sealed class OrdersDbContext : DbContext
 {
     public DbSet<Order> Orders => Set<Order>();
-    public DbSet<OutboxMessage> Outbox => Set<OutboxMessageEntity>();
+    public DbSet<OutboxMessageEntity> Outbox => Set<OutboxMessageEntity>();
 
     public OrdersDbContext(DbContextOptions<OrdersDbContext> options) : base(options) {}
 
