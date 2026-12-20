@@ -60,7 +60,6 @@ services:
     restart: unless-stopped
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      # Внутри compose-сети хост — имя сервиса, а не localhost
       ConnectionStrings__PaymentsDb: "Host=postgres-payments;Port=5432;Database=payments_db;Username=postgres;Password=postgres"
       RabbitMq__Host: "rabbitmq"
       RabbitMq__Port: "5672"
@@ -70,6 +69,28 @@ services:
       - "5001:8080"
     depends_on:
       postgres-payments:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # ── Микросервис заказов ──────────────────────────────────
+  orders-api:
+    build:
+      context: ./OrdersService
+      dockerfile: OrdersService.Api/Dockerfile
+    container_name: kpo-orders_api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Orders: "Host=postgres-orders;Port=5432;Database=orders_db;Username=postgres;Password=postgres"
+      RabbitMq__Host: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__User: "guest"
+      RabbitMq__Password: "guest"
+    ports:
+      - "5000:8080"
+    depends_on:
+      postgres-orders:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
