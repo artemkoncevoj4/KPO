@@ -36,10 +36,14 @@ public sealed class CreateOrderUseCase
 
             await _orders.AddAsync(order, tx);
 
-            var payload = JsonSerializer.Serialize(new PaymentRequest(
-                OrderId: order.Id,
-                UserId:  order.UserId,
-                Amount:  order.Amount));
+           var payload = JsonSerializer.Serialize(new PaymentRequest
+            {
+                MessageId  = _ids.NewId(),
+                OrderId    = order.Id,
+                UserId     = order.UserId,
+                Amount     = order.Amount,
+                OccurredAt = now
+            });
 
             await _outbox.AddAsync(new OutboxMessage(
                 MessageId:  _ids.NewId(),              // ключ дедупликации

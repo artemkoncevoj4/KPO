@@ -9,15 +9,17 @@ public class ProcessedPaymentConfiguration : IEntityTypeConfiguration<ProcessedP
     public void Configure(EntityTypeBuilder<ProcessedPayment> builder)
     {
         builder.ToTable("processed_payments");
-        builder.HasKey(p => p.Id);
+        builder.HasKey(p => p.Id).HasName("pk_processed_payments");
 
-        builder.Property(p => p.OrderId).IsRequired();
-        builder.HasIndex(p => p.OrderId).IsUnique();        // ← exactly-once гарантия
+        builder.Property(p => p.Id).HasColumnName("id");
+        builder.Property(p => p.OrderId).HasColumnName("order_id").IsRequired();
+        builder.Property(p => p.AccountId).HasColumnName("account_id").IsRequired();
+        builder.Property(p => p.Amount).HasColumnName("amount").HasColumnType("numeric(18,2)").IsRequired();
+        builder.Property(p => p.Result).HasColumnName("result").HasConversion<string>().HasMaxLength(20).IsRequired();
+        builder.Property(p => p.FailureReason).HasColumnName("failure_reason").HasMaxLength(500);
+        builder.Property(p => p.ProcessedAt).HasColumnName("processed_at").IsRequired();
 
-        builder.Property(p => p.AccountId).IsRequired();
-        builder.Property(p => p.Amount).HasColumnType("numeric(18,2)").IsRequired();
-        builder.Property(p => p.Result).HasConversion<string>().HasMaxLength(20).IsRequired();
-        builder.Property(p => p.FailureReason).HasMaxLength(500);
-        builder.Property(p => p.ProcessedAt).IsRequired();
+        // UNIQUE — exactly-once по order_id
+        builder.HasIndex(p => p.OrderId).IsUnique().HasDatabaseName("ux_processed_payments_order_id");
     }
 }

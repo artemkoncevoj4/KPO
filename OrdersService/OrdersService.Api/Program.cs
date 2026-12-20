@@ -5,6 +5,7 @@ using OrdersService.Infrastructure.Ids;
 using OrdersService.Infrastructure.Persistence;
 using OrdersService.Api.Middleware;
 using Microsoft.OpenApi;
+using OrdersService.Infrastructure.MessageBroker;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,7 +20,11 @@ builder.Services.AddScoped<IOrderRepository,  OrderRepository>();
 builder.Services.AddScoped<IOutboxRepository, OutboxRepository>();
 builder.Services.AddScoped<IUnitOfWork, EfUnitOfWork>();
 builder.Services.AddSingleton<IIdGenerator,   GuidIdGenerator>();
-
+builder.Services.Configure<RabbitMqOptions>(
+    builder.Configuration.GetSection(RabbitMqOptions.SectionName));
+builder.Services.AddSingleton<IRabbitMqPublisher, RabbitMqPublisher>();
+builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddHostedService<PaymentResultConsumer>();
 // --- Web ---
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
