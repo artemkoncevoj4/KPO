@@ -1,7 +1,7 @@
 services:
-  payments-db:
+  postgres-payments:
     image: postgres:18
-    container_name: payments-db
+    container_name: kpo-payments_db
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -10,12 +10,70 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - payments_pgdata:/var/lib/postgresql
+      - postgres_payments_data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d payments_db"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  postgres-orders:
+    image: postgres:18
+    container_name: kpo-orders_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orders_db
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_orders_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orders_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: kpo-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Микросервис платежей ─────────────────────────────────
+  payments-api:
+    build:
+      context: ./PaymentsService
+      dockerfile: PaymentsService.Api/Dockerfile
+    container_name: kpo-payments_api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      # Внутри compose-сети хост — имя сервиса, а не localhost
+      ConnectionStrings__PaymentsDb: "Host=postgres-payments;Port=5432;Database=payments_db;Username=postgres;Password=postgres"
+      RabbitMq__Host: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__User: "guest"
+      RabbitMq__Password: "guest"
+    ports:
+      - "5001:8080"
+    depends_on:
+      postgres-payments:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
 volumes:
-  payments_pgdata:
+  postgres_payments_data:
+  postgres_orders_data:
